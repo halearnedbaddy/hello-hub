@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import { XIcon, LoaderIcon, ShieldIcon, ArrowRightIcon, CheckIcon } from '@/components/icons';
+import { XIcon, LoaderIcon, ShieldIcon, CheckIcon } from '@/components/icons';
 import { Smartphone, CreditCard, Wallet, ChevronRight, CheckCircle2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { useCloudAuth } from '@/contexts/CloudAuthContext';
+import { useSupabaseAuth } from '@/contexts/SupabaseAuthContext';
 import { useWallet } from '@/hooks/useWallet';
 
 interface TopUpModalProps {
@@ -46,8 +46,8 @@ interface PaystackConfig {
 
 export function TopUpModal({ isOpen, onClose, onSuccess }: TopUpModalProps) {
   const { toast } = useToast();
-  const { user, session } = useCloudAuth();
-  const { verifyTopup, fetchWallet, initializeTopup } = useWallet();
+  const { user } = useSupabaseAuth();
+  const { verifyTopup, fetchWallet, initializeTopup, session } = useWallet();
   const [step, setStep] = useState<Step>('amount');
   const [amount, setAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CARD');
@@ -517,7 +517,7 @@ export function TopUpModal({ isOpen, onClose, onSuccess }: TopUpModalProps) {
                   ) : (
                     <>
                       Proceed to Payment
-                      <ArrowRightIcon size={18} />
+                      <ChevronRight size={18} />
                     </>
                   )}
                 </button>

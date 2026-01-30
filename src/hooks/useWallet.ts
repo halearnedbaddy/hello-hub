@@ -4,8 +4,8 @@
  */
 
 import { useState, useCallback, useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
-import { useCloudAuth } from '@/contexts/CloudAuthContext';
+import { supabase } from '@/integrations/supabase/client';
+import { useSupabaseAuth } from '@/contexts/SupabaseAuthContext';
 
 interface Wallet {
   id: string;
@@ -28,11 +28,31 @@ interface WalletTransaction {
 }
 
 export function useWallet() {
-  const { user, session } = useCloudAuth();
+  const { user } = useSupabaseAuth();
+  const [session, setSession] = useState<{ access_token: string } | null>(null);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Get session from Supabase for token access
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session: s } }) => {
+      if (s) {
+        setSession({ access_token: s.access_token });
+      }
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, s) => {
+      if (s) {
+        setSession({ access_token: s.access_token });
+      } else {
+        setSession(null);
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
 
   // Fetch wallet data
   const fetchWallet = useCallback(async () => {
@@ -51,7 +71,7 @@ export function useWallet() {
       if (fetchError) throw fetchError;
 
       if (data) {
-        setWallet(data as Wallet);
+        setWallet(data as unknown as Wallet);
       } else {
         // Create wallet if it doesn't exist
         const { data: newWallet, error: createError } = await supabase
@@ -67,7 +87,7 @@ export function useWallet() {
           .single();
 
         if (createError) throw createError;
-        setWallet(newWallet as Wallet);
+        setWallet(newWallet as unknown as Wallet);
       }
     } catch (err) {
       console.error('Error fetching wallet:', err);
@@ -77,20 +97,34 @@ export function useWallet() {
     }
   }, [user?.id]);
 
-  // Fetch transaction history
+  // Fetch transaction history from transactions table (not wallet_transactions)
   const fetchTransactions = useCallback(async (limit = 20) => {
     if (!user?.id) return;
 
     try {
+      // Use transactions table instead of wallet_transactions (which may not exist)
       const { data, error: fetchError } = await supabase
-        .from('wallet_transactions')
+        .from('transactions')
         .select('*')
-        .eq('user_id', user.id)
+        .or(`buyer_id.eq.${user.id},seller_id.eq.${user.id}`)
         .order('created_at', { ascending: false })
         .limit(limit);
 
       if (fetchError) throw fetchError;
-      setTransactions((data as WalletTransaction[]) || []);
+      
+      // Map transactions to WalletTransaction format
+      const mappedTransactions: WalletTransaction[] = (data || []).map((t) => ({
+        id: t.id,
+        user_id: user.id,
+        type: t.buyer_id === user.id ? 'PURCHASE' : 'SALE',
+        amount: t.amount,
+        reference: t.payment_reference || t.id,
+        status: t.status || 'PENDING',
+        payment_method: t.payment_method || 'UNKNOWN',
+        created_at: t.created_at,
+      }));
+      
+      setTransactions(mappedTransactions);
     } catch (err) {
       console.error('Error fetching transactions:', err);
     }
@@ -172,5 +206,6 @@ export function useWallet() {
     verifyTopup,
     balance: wallet?.available_balance || 0,
     pendingBalance: wallet?.pending_balance || 0,
+    session,
   };
 }
